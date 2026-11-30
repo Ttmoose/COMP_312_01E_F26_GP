@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock
 
@@ -307,6 +309,49 @@ class TestWordleService(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.new_game("medium", word_length=8)
 
+    def test_scoring_system(self) -> None:
+        # Medium 5-letter solved on 1st attempt (5 remaining): round((100 + 5*25) * 1.25) = 281
+        g = self.service.create_game_with_secret("apple")
+        self.assertEqual(0, g["score"])
+        won = self.service.submit_guess(g["gameId"], "apple")
+        self.assertTrue(won["won"])
+        self.assertEqual(281, won["score"])
+
+        # Using 1 hint deducts 15 points
+        g2 = self.service.create_game_with_secret("orbit")
+        self.service.use_hint(g2["gameId"])
+        won2 = self.service.submit_guess(g2["gameId"], "orbit")
+        self.assertEqual(266, won2["score"])
+
+        # Loss yields 0 points
+        g3 = self.service.create_game_with_secret("apple")
+        for guess in ["beach", "chair", "dance", "eagle", "faith", "grape"]:
+            lost = self.service.submit_guess(g3["gameId"], guess)
+        self.assertTrue(lost["gameOver"])
+        self.assertFalse(lost["won"])
+        self.assertEqual(0, lost["score"])
+
+    def test_add_word_persists_to_csv_and_dictionary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc = GameService(words_dir=tmpdir)
+            res = svc.add_word("qwertz")
+            self.assertTrue(res["added"])
+            self.assertEqual(6, res["wordLength"])
+            self.assertIn("qwertz", svc.dictionary)
+
+            csv_path = os.path.join(tmpdir, "6-letter-word.csv")
+            self.assertTrue(os.path.isfile(csv_path))
+            with open(csv_path, "r", encoding="utf-8") as f:
+                self.assertIn("qwertz", f.read())
+
+            dup = svc.add_word("QWERTZ")
+            self.assertFalse(dup["added"])
+
+            with self.assertRaises(ValueError):
+                svc.add_word("abc")
+            with self.assertRaises(ValueError):
+                svc.add_word("12345")
+
 
 class FakeSocket:
     def __init__(self, raw_input: bytes):
@@ -389,6 +434,15 @@ class TestHttpServerHandler(unittest.TestCase):
         self.assertEqual(400, code)
         self.assertIn("message", bad)
 
+    def test_api_add_word_validation_and_duplicate(self) -> None:
+        code, dup = self._execute_request("POST", "/api/words", {"word": "apple"})
+        self.assertEqual(200, code)
+        self.assertFalse(dup["added"])
+
+        code, bad = self._execute_request("POST", "/api/words", {"word": "hi"})
+        self.assertEqual(400, code)
+        self.assertIn("message", bad)
+
     def test_static_files_served(self) -> None:
         raw_http = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
         sock = FakeSocket(raw_http)
@@ -398,6 +452,8 @@ class TestHttpServerHandler(unittest.TestCase):
         self.assertIn("<!DOCTYPE html>", output)
         self.assertIn('data-length="6"', output)
         self.assertIn('data-length="7"', output)
+        self.assertIn('id="total-score"', output)
+        self.assertIn('id="add-word-form"', output)
 
         raw_http_css = b"GET /style.css HTTP/1.1\r\nHost: localhost\r\n\r\n"
         sock_css = FakeSocket(raw_http_css)

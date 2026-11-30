@@ -45,6 +45,8 @@
             <div class="game-meta">
                 <div><span class="meta-label">ATTEMPTS LEFT</span><strong id="attempts">6</strong></div>
                 <div><span class="meta-label">HINTS LEFT</span><strong id="hints-count">5</strong></div>
+                <div><span class="meta-label">SCORE</span><strong id="total-score">0</strong></div>
+                <div><span class="meta-label">STREAK</span><strong id="streak">0</strong></div>
             </div>
 
             <div id="board" class="board" aria-label="Guess board"></div>
@@ -57,6 +59,12 @@
             </div>
 
             <div class="keyboard" id="keyboard" aria-label="On-screen keyboard"></div>
+
+            <form id="add-word-form" class="add-word-form" autocomplete="off">
+                <input id="new-word-input" type="text" maxlength="7" placeholder="Add a 5–7 letter word…" aria-label="New dictionary word">
+                <button id="add-word-button" class="secondary-button" type="submit">+ Add word</button>
+            </form>
+            <div id="add-word-status" class="add-word-status" role="status" aria-live="polite"></div>
         </section>
 
         <section class="how-to">

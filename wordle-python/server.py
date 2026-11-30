@@ -101,6 +101,17 @@ class WordleHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"message": str(e)})
             return
 
+        # API: POST /api/words
+        if path == "/api/words":
+            body = self._read_json_body()
+            word = body.get("word", "")
+            try:
+                result = self.game_service.add_word(word)
+                self._send_json(200, result)
+            except ValueError as e:
+                self._send_json(400, {"message": str(e)})
+            return
+
         # API: POST /api/games/{id}/guesses
         if path.startswith("/api/games/") and path.endswith("/guesses"):
             game_id = path[len("/api/games/"):-len("/guesses")].strip("/")

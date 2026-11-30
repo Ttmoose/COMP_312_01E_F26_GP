@@ -14,7 +14,7 @@ from typing import List, Optional, Set
 
 from letter_state import LetterState
 from wordle import Wordle
-from wordle_logic import load_words_from_csv
+from wordle_logic import GameService, load_words_from_csv
 
 # ANSI Escape Codes for Terminal Colors
 RESET = "\033[0m"
@@ -113,6 +113,10 @@ def play(
     print("==================================")
     print(f"Loaded dictionary with {len(words)} words (5-, 6-, and 7-letter).")
 
+    service = GameService()
+    total_score = 0
+    streak = 0
+
     play_again = True
     while play_again:
         try:
@@ -126,7 +130,7 @@ def play(
         initial_difficulty = None
         initial_length = None
 
-        word_list = sorted(w for w in words if len(w) == word_length)
+        word_list = sorted(w for w in service.dictionary if len(w) == word_length)
         if not word_list:
             print(f"❌ No {word_length}-letter words found in dictionary.")
             return
@@ -134,7 +138,8 @@ def play(
         secret = random.choice(word_list)
         game = Wordle(secret, difficulty=difficulty, word_length=word_length)
         print(f"\nStarting {difficulty.upper()} mode ({game.WORD_LENGTH}-letter word, {game.MAX_ATTEMPTS} attempts, {game.MAX_HINTS} hints).")
-        print(f"Commands: Enter a {game.WORD_LENGTH}-letter word, or type 'HINT' or 'RESET'.")
+        print(f"Score: {total_score} | Streak: {streak}")
+        print(f"Commands: Enter a {game.WORD_LENGTH}-letter word, or type 'HINT', 'ADD <word>', or 'RESET'.")
 
         while game.can_attempt:
             display_board(game)
@@ -142,7 +147,7 @@ def play(
 
             attempt_num = len(game.attempts) + 1
             try:
-                user_input = input(f"\nGuess #{attempt_num}/{game.MAX_ATTEMPTS} (or HINT/RESET): ").strip().lower()
+                user_input = input(f"\nGuess #{attempt_num}/{game.MAX_ATTEMPTS} (or HINT/ADD/RESET): ").strip().lower()
             except (EOFError, KeyboardInterrupt):
                 print("\nExiting. Thanks for playing!")
                 return
@@ -150,6 +155,22 @@ def play(
             if user_input == "reset":
                 print("🔄 Resetting game...")
                 break
+
+            if user_input == "add" or user_input.startswith("add "):
+                new_word = user_input[3:].strip()
+                if not new_word:
+                    try:
+                        new_word = input("Enter a 5-, 6-, or 7-letter word to add: ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        print("\nExiting. Thanks for playing!")
+                        return
+                try:
+                    res = service.add_word(new_word)
+                    words.add(res["word"])
+                    print(f"✅ {res['message']}")
+                except ValueError as e:
+                    print(f"❌ {e}")
+                continue
 
             if user_input == "hint":
                 hint_info = game.use_hint()
@@ -175,7 +196,7 @@ def play(
                 print("❌ Error: Guess must contain only alphabetic characters.")
                 continue
 
-            if user_input not in words:
+            if user_input not in service.dictionary:
                 print("❌ Error: Not in official word list.")
                 continue
 
@@ -183,9 +204,13 @@ def play(
 
         display_board(game)
         if game.is_solved:
-            print("🎉 GENIUS! You guessed the word correctly!")
+            round_score = game.calculate_score()
+            total_score += round_score
+            streak += 1
+            print(f"🎉 GENIUS! You guessed the word correctly! (+{round_score} pts | Total: {total_score} | Streak: {streak})")
         elif game.remaining_attempts <= 0:
-            print(f"😢 Game Over! The secret word was: {game.secret.upper()}")
+            streak = 0
+            print(f"😢 Game Over! The secret word was: {game.secret.upper()} (Total Score: {total_score} | Streak reset to 0)")
 
         try:
             resp = input("\nWould you like to play a New Game? (y/n): ").strip().lower()

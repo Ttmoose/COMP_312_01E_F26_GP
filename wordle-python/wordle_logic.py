@@ -177,6 +177,8 @@ class GameSession:
                 "keyboardStatus": dict(self.wordle.keyboard_status),
                 "attemptsRemaining": self.wordle.remaining_attempts,
                 "hintsLeft": self.wordle.hints_left,
+                "hintsUsed": max(0, self.wordle.MAX_HINTS - self.wordle.hints_left),
+                "score": self.wordle.calculate_score(),
                 "won": self.wordle.is_solved,
                 "gameOver": self.wordle.is_game_over,
                 "message": self.message,
@@ -186,11 +188,46 @@ class GameSession:
 class GameService:
     """Multi-session service managing player sessions on top of the Wordle engine."""
 
-    def __init__(self, words_file: Optional[str] = None):
+    def __init__(self, words_file: Optional[str] = None, words_dir: Optional[str] = None):
+        self.words_dir: str = words_dir or os.path.dirname(os.path.abspath(__file__))
         self.dictionary: Set[str] = load_words_from_csv(words_file)
         self.word_list: List[str] = sorted(list(self.dictionary))
         self.games: Dict[str, GameSession] = {}
         self._global_lock = threading.Lock()
+
+    def add_word(self, raw_word: Optional[str]) -> Dict[str, Any]:
+        """Validates and adds a new 5-, 6-, or 7-letter word to the dictionary and CSV."""
+        word = (raw_word or "").strip().lower()
+        if not word.isalpha() or len(word) not in SUPPORTED_WORD_LENGTHS:
+            raise ValueError("Word must be 5, 6, or 7 alphabetic letters.")
+
+        with self._global_lock:
+            if word in self.dictionary:
+                return {
+                    "word": word,
+                    "wordLength": len(word),
+                    "added": False,
+                    "dictionarySize": len(self.dictionary),
+                    "message": f"'{word.upper()}' is already in the dictionary.",
+                }
+
+            self.dictionary.add(word)
+            self.word_list = sorted(list(self.dictionary))
+
+            csv_path = os.path.join(self.words_dir, f"{len(word)}-letter-word.csv")
+            file_exists = os.path.isfile(csv_path)
+            with open(csv_path, "a", encoding="utf-8", newline="") as f:
+                if not file_exists or os.path.getsize(csv_path) == 0:
+                    f.write("word\n")
+                f.write(f"{word}\n")
+
+            return {
+                "word": word,
+                "wordLength": len(word),
+                "added": True,
+                "dictionarySize": len(self.dictionary),
+                "message": f"Added '{word.upper()}' ({len(word)}-letter word) to the dictionary!",
+            }
 
     def _evict_old_sessions_if_needed(self) -> None:
         if len(self.games) > 500:

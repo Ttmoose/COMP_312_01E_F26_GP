@@ -137,3 +137,15 @@ class Wordle:
         self.update_keyboard_status(target_letter, "blue")
         played_wrong_location = any(target_letter.upper() in a for a in self.attempts)
         return (target_letter, played_wrong_location)
+
+    def calculate_score(self) -> int:
+        """Calculates points earned for this round (0 until solved)."""
+        if not self.is_solved:
+            return 0
+        base = 100 + max(0, self.WORD_LENGTH - 5) * 30
+        attempt_bonus = self.remaining_attempts * 25
+        multipliers = {"easy": 1.0, "medium": 1.25, "hard": 1.5}
+        multiplier = multipliers.get(self.difficulty, 1.0)
+        hints_used = max(0, self.MAX_HINTS - self.hints_left)
+        raw_score = round((base + attempt_bonus) * multiplier) - (hints_used * 15)
+        return max(10, raw_score)
