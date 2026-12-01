@@ -9,7 +9,7 @@
 
 ## Mission Statement
 
-Our mission is to build an accessible, zero-dependency Wordle application in Python that works seamlessly in both a terminal and a web browser, while giving players flexible difficulty levels, multiple word lengths, custom vocabulary expansion, and clear scoring feedback.
+Our mission is to build an accessible, zero-dependency Wordle application in Python that works seamlessly in both a terminal and a web browser, while giving players flexible difficulty levels, multiple word lengths, custom vocabulary expansion, and persistent player statistics.
 
 ---
 
@@ -29,22 +29,25 @@ This project builds on the architecture of **[ShhRey/Wordle-In-Python](https://g
    - Fixed a browser bug where pressing `Enter` after clicking a difficulty/length button re-triggered the focused button and reset the game.
 4. **Custom Word Creation (`POST /api/words` & CLI `ADD`)**:
    - Added validation and persistence so players can introduce new 5-, 6-, or 7-letter words into the dictionary and CSV files.
-5. **Scoring & Streak System**:
-   - Added round score calculation (based on word length, remaining attempts, difficulty multiplier, and hints used) plus persistent session score and win-streak tracking.
+5. **Player Statistics & Persistent Results (`wordle-python/stats.py`)**:
+   - Added tracking for games played, wins, losses, win percentage, and successful guess distribution.
+   - Added post-game encouragement messages based on the number of valid guesses used.
+   - Added persistent statistics using JSON so player results can be saved and restored between sessions.
+   - Added safe handling for missing or corrupted statistics files.
+   - Added 15 automated tests covering player statistics, guess counts, win percentages, guess distribution, and persistence.
 
 ### Unfinished / Contemplated Changes
 - **Java / Spring Boot Backend (`wordle-web`)**: We initially built and tested a parallel Java 17 / Spring Boot implementation (and briefly prototyped a Java-to-Python subprocess bridge), then removed `wordle-web` to keep the repository focused on the zero-dependency Python implementation.
 - **Contemplated Future Enhancements**:
   - User-selectable "Daily Word" mode seeded by date.
-  - Persistent server-side leaderboard / high-score storage (currently score & streak persist per browser via `localStorage` or per CLI session).
   - Keyboard shortcut hints and shareable emoji result grids.
 
 
 ## Team Contributions
 
 - **Tuker Moose (`Ttmoose`)**: Initial web architecture, `wordle-python` HTTP server (`server.py`), session service (`wordle_logic.py`), `LetterState` / `Wordle` engine refactoring, and browser UI (`index.html`, `style.css`, `app.js`).
-- **`mrasouly`**: Implemented `easy`, `medium`, and `hard` difficulty levels and corresponding unit tests.
-- **`mpope2205`**: Added 5/6/7-letter word selection, custom word addition, scoring system, CLI enhancements (`main.py`), and documentation (`README.md`, `CODE_OF_CONDUCT.md`, `TESTING.md`).
+- **Marwa Rasouly (`mrasouly`)**: Implemented `easy`, `medium`, and `hard` difficulty levels and corresponding unit tests.
+- **Malaina Pope (`mpope2205`)**: Implemented player results and persistent statistics (`stats.py`), including guess counts, encouragement messages, games played/won/lost, win percentage, guess distribution, JSON persistence, and automated statistics tests.
 
 ---
 
@@ -62,4 +65,5 @@ python3 wordle_cli.py
 # Run automated tests
 cd wordle-python
 python3 test_wordle.py
+python3 test_stats.py
 ```
