@@ -1,6 +1,11 @@
+import json
+from pathlib import Path
+
 """
 Player results and statistics for the Wordle game. 
 """
+
+STATS_FILE = Path(__file__).with_name("stats.json")
 
 def get_num_guesses(game):
     """Return the number of valid guesses made in a game."""
@@ -88,3 +93,33 @@ def get_win_percentage(stats):
     # Keep the displayed percentage to one decimal place.
 
     return round(percentage, 1)
+
+def save_stats(stats, file_path=STATS_FILE):
+    """Save player statistics to a JSON file."""
+    file_path = Path(file_path)
+
+    with file_path.open("w", encoding="utf-8") as file:
+        json.dump(stats, file, indent=4)
+
+def load_stats(file_path=STATS_FILE):
+    """Load saved statistics or create new stats if none exist."""
+    file_path = Path(file_path)
+
+    # If no saved statistics exist yet, start with fresh stats.
+    if not file_path.exists():
+        return create_stats()
+
+    try:
+        # Try to read previously saved statistics.
+        with file_path.open("r", encoding="utf-8") as file:
+            stats = json.load(file)
+
+        # If the JSON containts something other than a dictionary, fall back to a fresh stats record.
+        if not isinstance(stats, dict):
+            return create_stats()
+
+        return stats
+
+    # If the file is corrupted or cannot be read, safely start with fresh stats instead of crashing.
+    except (json.JSONDecodeError, OSError):
+        return create_stats()

@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 """
 Automated tests for player results and statistics.
 """
@@ -9,6 +12,8 @@ from stats import (
     get_encouragement,
     get_num_guesses,
     get_win_percentage,
+    load_stats,
+    save_stats,
     update_stats,
 )
 from wordle import Wordle
@@ -159,6 +164,52 @@ class TestStats(unittest.TestCase):
         game.attempt("JOLLY")
         self.assertEqual(get_num_guesses(game), 3)
 
+    def test_save_and_load_stats(self):
+        """Saved statistics should load with the same values."""
+
+        # Create a temporary folder so the test does not change the player's real stats.json file.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            test_file = Path(temp_dir) / "stats.json"
+
+            # Create a sample stats that has both a win and a loss.
+            stats = create_stats()
+            update_stats(stats, True, 3)
+            update_stats(stats, False)
+
+            # Save the sample stats and then read them back from JSON.
+            save_stats(stats, test_file)
+            loaded_stats = load_stats(test_file)
+
+            # The loaded data should match what was saved exactly.
+            self.assertEqual(loaded_stats, stats)
+
+    def test_load_stats_without_existing_file(self):
+        """Missing stats file should create fresh stats."""
+        # Use a temporary path where stats.json does not exist yet.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            test_file = Path(temp_dir) / "stats.json"
+
+            # load_stats should safely return defaults stats instead of raising an error when no file exists.
+            loaded_stats = load_stats(test_file)
+
+            self.assertEqual(loaded_stats, create_stats())
+
+    def test_corrupted_stats_file(self):
+        """Corrupted JSON should safely return fresh stats."""
+        # Use a temporary file so it can be intentionally damaged without affecting the player's real saved stats.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            test_file = Path(temp_dir) / "stats.json"
+
+            # Write text that is not valid to JSON to simulate a corrupted or damaged stats file.
+            test_file.write_text(
+                "this is not valid json",
+                encoding="utf-8"
+            )
+
+            # The program should recover with fresh stats instead of crashing when it tries to read the file.
+            loaded_stats = load_stats(test_file)
+
+            self.assertEqual(loaded_stats, create_stats())
 if __name__ == "__main__":
     unittest.main()
 
