@@ -82,32 +82,62 @@ FALLBACK_DICTIONARY: Set[str] = {
 }
 
 
+SUPPORTED_WORD_LENGTHS = (5, 6, 7)
+
+
+def _read_words_file(path: str, allowed_lengths: tuple[int, ...] = SUPPORTED_WORD_LENGTHS) -> Set[str]:
+    words: Set[str] = set()
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        reader = csv.reader(f)
+        for row in reader:
+            for token in row:
+                cleaned = "".join(ch for ch in token if ch.isalpha()).lower().strip()
+                if len(cleaned) in allowed_lengths and cleaned not in ("words", "word"):
+                    words.add(cleaned)
+    return words
+
+
 def load_words_from_csv(file_path: Optional[str] = None) -> Set[str]:
-    """Loads 5-letter words from words.csv or fallback locations."""
-    candidate_paths: List[str] = []
+    """Loads 5-, 6-, and 7-letter words from CSV dictionaries or fallback locations."""
     if file_path:
-        candidate_paths.append(file_path)
+        if os.path.isfile(file_path):
+            try:
+                words = _read_words_file(file_path)
+                if len(words) >= 100:
+                    return words
+            except Exception:
+                pass
+        return set(FALLBACK_DICTIONARY)
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    candidate_paths.extend([
+    length_files = [
+        os.path.join(base_dir, "5-letter-word.csv"),
+        os.path.join(base_dir, "6-letter-word.csv"),
+        os.path.join(base_dir, "7-letter-word.csv"),
         os.path.join(base_dir, "words.csv"),
+    ]
+
+    combined_words: Set[str] = set()
+    for path in length_files:
+        if os.path.isfile(path):
+            try:
+                combined_words.update(_read_words_file(path))
+            except Exception:
+                continue
+
+    if len(combined_words) >= 100:
+        return combined_words
+
+    fallback_paths = [
         os.path.join(base_dir, "..", "wordle-web", "words.csv"),
         os.path.join(base_dir, "..", "words.csv"),
         "words.csv",
         "wordle-python/words.csv",
-    ])
-
-    for path in candidate_paths:
+    ]
+    for path in fallback_paths:
         if os.path.isfile(path):
             try:
-                words: Set[str] = set()
-                with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                    reader = csv.reader(f)
-                    for row in reader:
-                        for token in row:
-                            cleaned = "".join(ch for ch in token if ch.isalpha()).lower().strip()
-                            if len(cleaned) == 5 and cleaned not in ("words", "word"):
-                                words.add(cleaned)
+                words = _read_words_file(path)
                 if len(words) >= 100:
                     return words
             except Exception:
@@ -119,10 +149,10 @@ def load_words_from_csv(file_path: Optional[str] = None) -> Set[str]:
 class GameSession:
     """Wraps a Wordle game instance with thread-safety and timestamping for web sessions."""
 
-    def __init__(self, game_id: str, secret_word: str):
+    def __init__(self, game_id: str, secret_word: str, difficulty="medium"):
         self.game_id: str = game_id
-        self.wordle: Wordle = Wordle(secret_word)
-        self.message: str = "Start guessing! You have 6 attempts and 5 hints."
+        self.wordle: Wordle = Wordle(secret_word, difficulty)
+        self.message: str = f"Start guessing! You have {self.wordle.MAX_ATTEMPTS} attempts and {self.wordle.MAX_HINTS} hints."
         self.last_accessed: float = time.time()
         self._lock = threading.RLock()
 
@@ -140,10 +170,15 @@ class GameSession:
             ]
             return {
                 "gameId": self.game_id,
+                "difficulty": self.wordle.difficulty,
+                "wordLength": self.wordle.WORD_LENGTH,
+                "maxAttempts": self.wordle.MAX_ATTEMPTS,
                 "guesses": formatted_guesses,
                 "keyboardStatus": dict(self.wordle.keyboard_status),
                 "attemptsRemaining": self.wordle.remaining_attempts,
                 "hintsLeft": self.wordle.hints_left,
+                "hintsUsed": max(0, self.wordle.MAX_HINTS - self.wordle.hints_left),
+                "score": self.wordle.calculate_score(),
                 "won": self.wordle.is_solved,
                 "gameOver": self.wordle.is_game_over,
                 "message": self.message,
@@ -153,11 +188,46 @@ class GameSession:
 class GameService:
     """Multi-session service managing player sessions on top of the Wordle engine."""
 
-    def __init__(self, words_file: Optional[str] = None):
+    def __init__(self, words_file: Optional[str] = None, words_dir: Optional[str] = None):
+        self.words_dir: str = words_dir or os.path.dirname(os.path.abspath(__file__))
         self.dictionary: Set[str] = load_words_from_csv(words_file)
         self.word_list: List[str] = sorted(list(self.dictionary))
         self.games: Dict[str, GameSession] = {}
         self._global_lock = threading.Lock()
+
+    def add_word(self, raw_word: Optional[str]) -> Dict[str, Any]:
+        """Validates and adds a new 5-, 6-, or 7-letter word to the dictionary and CSV."""
+        word = (raw_word or "").strip().lower()
+        if not word.isalpha() or len(word) not in SUPPORTED_WORD_LENGTHS:
+            raise ValueError("Word must be 5, 6, or 7 alphabetic letters.")
+
+        with self._global_lock:
+            if word in self.dictionary:
+                return {
+                    "word": word,
+                    "wordLength": len(word),
+                    "added": False,
+                    "dictionarySize": len(self.dictionary),
+                    "message": f"'{word.upper()}' is already in the dictionary.",
+                }
+
+            self.dictionary.add(word)
+            self.word_list = sorted(list(self.dictionary))
+
+            csv_path = os.path.join(self.words_dir, f"{len(word)}-letter-word.csv")
+            file_exists = os.path.isfile(csv_path)
+            with open(csv_path, "a", encoding="utf-8", newline="") as f:
+                if not file_exists or os.path.getsize(csv_path) == 0:
+                    f.write("word\n")
+                f.write(f"{word}\n")
+
+            return {
+                "word": word,
+                "wordLength": len(word),
+                "added": True,
+                "dictionarySize": len(self.dictionary),
+                "message": f"Added '{word.upper()}' ({len(word)}-letter word) to the dictionary!",
+            }
 
     def _evict_old_sessions_if_needed(self) -> None:
         if len(self.games) > 500:
@@ -175,11 +245,22 @@ class GameService:
         game.touch()
         return game
 
-    def new_game(self) -> Dict[str, Any]:
+    def new_game(self, difficulty: str = "medium", word_length: Optional[int] = None) -> Dict[str, Any]:
         self._evict_old_sessions_if_needed()
         game_id = str(uuid.uuid4())
-        secret = random.choice(self.word_list)
-        session = GameSession(game_id, secret)
+
+        if word_length is None:
+            word_length = 6 if difficulty == "hard" else 5
+
+        if word_length not in SUPPORTED_WORD_LENGTHS:
+            raise ValueError(f"Unsupported word length: {word_length}. Choose 5, 6, or 7.")
+
+        available_words = [word for word in self.word_list if len(word) == word_length]
+        if not available_words:
+            raise ValueError(f"No {word_length}-letter words available in dictionary.")
+
+        secret = random.choice(available_words)
+        session = GameSession(game_id, secret, difficulty)
         with self._global_lock:
             self.games[game_id] = session
         return session.to_dict()
@@ -198,11 +279,22 @@ class GameService:
 
     def reset_game(self, game_id: str) -> Dict[str, Any]:
         session = self._find_game(game_id)
+
         with session._lock:
-            new_secret = random.choice(self.word_list)
-            session.wordle = Wordle(new_secret)
-            session.message = "Game reset. Guess the new five-letter word."
+            difficulty = session.wordle.difficulty
+            word_length = session.wordle.WORD_LENGTH
+
+            available_words = []
+
+            for word in self.word_list:
+                if len(word) == word_length:
+                    available_words.append(word)
+
+            new_secret = random.choice(available_words)
+            session.wordle = Wordle(new_secret, difficulty)
+            session.message = f"Game reset. Guess the new {word_length}-letter word."
             session.touch()
+
         return session.to_dict()
 
     def submit_guess(self, game_id: str, raw_guess: Optional[str]) -> Dict[str, Any]:
@@ -215,8 +307,8 @@ class GameService:
 
             guess = (raw_guess or "").strip().lower()
 
-            if len(guess) != Wordle.WORD_LENGTH or not guess.isalpha():
-                session.message = "Your guess must be exactly five letters."
+            if len(guess) != session.wordle.WORD_LENGTH or not guess.isalpha():
+                session.message = f"Your guess must be exactly {session.wordle.WORD_LENGTH} letters."
                 return session.to_dict()
 
             if guess not in self.dictionary:

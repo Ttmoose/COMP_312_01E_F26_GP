@@ -23,8 +23,21 @@ class Wordle:
     WORD_LENGTH: int = 5
     MAX_HINTS: int = 5
 
-    def __init__(self, secret: str):
+    def __init__(self, secret: str, difficulty: str = "medium", word_length: Optional[int] = None):
+        self.difficulty = difficulty
+
+        if difficulty == "easy":
+            self.MAX_ATTEMPTS = 8
+            self.MAX_HINTS = 5
+        elif difficulty == "hard":
+            self.MAX_ATTEMPTS = 4
+            self.MAX_HINTS = 0
+        else:
+            self.MAX_ATTEMPTS = 6
+            self.MAX_HINTS = 2
+
         self.secret: str = secret.upper()
+        self.WORD_LENGTH: int = word_length if word_length is not None else len(self.secret)
         self.attempts: List[str] = []
         self.results: List[List[LetterState]] = []
         self.keyboard_status: Dict[str, str] = {}
@@ -124,3 +137,15 @@ class Wordle:
         self.update_keyboard_status(target_letter, "blue")
         played_wrong_location = any(target_letter.upper() in a for a in self.attempts)
         return (target_letter, played_wrong_location)
+
+    def calculate_score(self) -> int:
+        """Calculates points earned for this round (0 until solved)."""
+        if not self.is_solved:
+            return 0
+        base = 100 + max(0, self.WORD_LENGTH - 5) * 30
+        attempt_bonus = self.remaining_attempts * 25
+        multipliers = {"easy": 1.0, "medium": 1.25, "hard": 1.5}
+        multiplier = multipliers.get(self.difficulty, 1.0)
+        hints_used = max(0, self.MAX_HINTS - self.hints_left)
+        raw_score = round((base + attempt_bonus) * multiplier) - (hints_used * 15)
+        return max(10, raw_score)

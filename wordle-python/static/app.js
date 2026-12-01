@@ -1,20 +1,32 @@
 const rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
 let game = null;
 let currentInput = "";
+let selectedDifficulty = "medium";
+let selectedWordLength = 5;
+let totalScore = Number(localStorage.getItem("wordleTotalScore") || 0);
+let streak = Number(localStorage.getItem("wordleStreak") || 0);
+const finalizedGames = new Set();
 
 const board = document.getElementById("board");
 const keyboard = document.getElementById("keyboard");
 const message = document.getElementById("message");
 const attempts = document.getElementById("attempts");
 const hintsCount = document.getElementById("hints-count");
+const totalScoreEl = document.getElementById("total-score");
+const streakEl = document.getElementById("streak");
 const hintButton = document.getElementById("hint-button");
+const gameSubtitle = document.getElementById("game-subtitle");
+const addWordForm = document.getElementById("add-word-form");
+const newWordInput = document.getElementById("new-word-input");
+const addWordStatus = document.getElementById("add-word-status");
 
 function makeBoard() {
     board.innerHTML = "";
-    for (let r = 0; r < 6; r++) {
+    board.className = `board len-${game.wordLength}`;
+    for (let r = 0; r < game.maxAttempts; r++) {
         const row = document.createElement("div");
         row.className = "board-row";
-        for (let c = 0; c < 5; c++) {
+        for (let c = 0; c < game.wordLength; c++) {
             const tile = document.createElement("div");
             tile.className = "tile";
             tile.id = `tile-${r}-${c}`;
@@ -51,7 +63,7 @@ function makeKey(label, extraClass, action) {
 }
 
 function addLetter(letter) {
-    if (!game || game.gameOver || currentInput.length >= 5) return;
+    if (!game || game.gameOver || currentInput.length >= game.wordLength) return;
     currentInput += letter;
     renderBoard();
 }
@@ -62,17 +74,19 @@ function removeLetter() {
 }
 
 function renderBoard() {
-    for (let r = 0; r < 6; r++) {
-        for (let c = 0; c < 5; c++) {
+    if (!game) return;
+
+    for (let r = 0; r < game.maxAttempts; r++) {
+    for (let c = 0; c < game.wordLength; c++) {
             const tile = document.getElementById(`tile-${r}-${c}`);
             tile.className = "tile";
             tile.textContent = "";
         }
     }
-    if (!game) return;
+    
 
     game.guesses.forEach((guess, r) => {
-        for (let c = 0; c < 5; c++) {
+        for (let c = 0; c < game.wordLength; c++) {
             const tile = document.getElementById(`tile-${r}-${c}`);
             tile.textContent = guess.guess[c].toUpperCase();
             tile.classList.add(guess.statuses[c]);
@@ -80,7 +94,7 @@ function renderBoard() {
     });
 
     const activeRow = game.guesses.length;
-    if (!game.gameOver && activeRow < 6) {
+    if (!game.gameOver && activeRow < game.maxAttempts) {
         [...currentInput].forEach((letter, c) => {
             const tile = document.getElementById(`tile-${activeRow}-${c}`);
             tile.textContent = letter.toUpperCase();
@@ -97,13 +111,44 @@ function renderKeyboard() {
     });
 }
 
+function updateControlStates() {
+    document.querySelectorAll(".difficulty button[data-difficulty]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.difficulty === selectedDifficulty);
+    });
+    document.querySelectorAll(".word-length button[data-length]").forEach(btn => {
+        btn.classList.toggle("active", Number(btn.dataset.length) === selectedWordLength);
+    });
+}
+
+function recordOutcomeIfFinished() {
+    if (!game || !game.gameOver || finalizedGames.has(game.gameId)) return;
+    finalizedGames.add(game.gameId);
+    if (game.won) {
+        totalScore += game.score || 0;
+        streak += 1;
+    } else {
+        streak = 0;
+    }
+    localStorage.setItem("wordleTotalScore", String(totalScore));
+    localStorage.setItem("wordleStreak", String(streak));
+}
+
 function renderGame() {
     renderBoard();
     renderKeyboard();
+    updateControlStates();
+    recordOutcomeIfFinished();
     attempts.textContent = game.attemptsRemaining;
     hintsCount.textContent = game.hintsLeft;
+    if (totalScoreEl) totalScoreEl.textContent = totalScore;
+    if (streakEl) streakEl.textContent = streak;
     document.getElementById("hint-cost").textContent = `${game.hintsLeft} left`;
-    message.textContent = game.message;
+    if (gameSubtitle) {
+        gameSubtitle.textContent = `Find the hidden ${game.wordLength}-letter word in ${game.maxAttempts} tries.`;
+    }
+    message.textContent = game.won && game.score
+        ? `${game.message} (+${game.score} pts)`
+        : game.message;
     hintButton.disabled = game.gameOver || game.hintsLeft <= 0;
     document.getElementById("new-game-button").disabled = false;
 }
@@ -118,10 +163,16 @@ async function api(path, options = {}) {
     return data;
 }
 
-async function startNewGame() {
+async function startNewGame(difficulty = selectedDifficulty, wordLength = selectedWordLength) {
+    selectedDifficulty = difficulty;
+    selectedWordLength = wordLength;
     try {
-        game = await api("/api/games", { method: "POST" });
+        game = await api("/api/games", {
+            method: "POST",
+            body: JSON.stringify({ difficulty: selectedDifficulty, wordLength: selectedWordLength })
+        });
         currentInput = "";
+        makeBoard();
         renderGame();
     } catch (error) {
         message.textContent = error.message;
@@ -130,8 +181,8 @@ async function startNewGame() {
 
 async function submitGuess() {
     if (!game || game.gameOver) return;
-    if (currentInput.length !== 5) {
-        message.textContent = "Enter a five-letter word first.";
+        if (currentInput.length !== game.wordLength) {
+        message.textContent = "Enter a " + game.wordLength + "-letter word first.";
         return;
     }
     try {
@@ -158,16 +209,73 @@ async function useHint() {
 }
 
 document.addEventListener("keydown", event => {
+    if (event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA")) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "Enter") submitGuess();
-    else if (event.key === "Backspace") removeLetter();
-    else if (/^[a-zA-Z]$/.test(event.key)) addLetter(event.key.toLowerCase());
+    if (event.key === "Enter") {
+        event.preventDefault();
+        submitGuess();
+    } else if (event.key === "Backspace") {
+        event.preventDefault();
+        removeLetter();
+    } else if (/^[a-zA-Z]$/.test(event.key)) {
+        addLetter(event.key.toLowerCase());
+    }
 });
 
-document.getElementById("new-game-button").addEventListener("click", startNewGame);
-document.getElementById("new-game-top").addEventListener("click", startNewGame);
-hintButton.addEventListener("click", useHint);
+document.getElementById("new-game-button").addEventListener("click", e => {
+    e.currentTarget.blur();
+    startNewGame(selectedDifficulty, selectedWordLength);
+});
 
-makeBoard();
+document.getElementById("new-game-top").addEventListener("click", e => {
+    e.currentTarget.blur();
+    startNewGame(selectedDifficulty, selectedWordLength);
+});
+hintButton.addEventListener("click", e => {
+    e.currentTarget.blur();
+    useHint();
+});
+document.getElementById("easy").addEventListener("click", e => {
+    e.currentTarget.blur();
+    startNewGame("easy", selectedWordLength);
+});
+
+document.getElementById("medium").addEventListener("click", e => {
+    e.currentTarget.blur();
+    startNewGame("medium", selectedWordLength);
+});
+
+document.getElementById("hard").addEventListener("click", e => {
+    e.currentTarget.blur();
+    startNewGame("hard", selectedWordLength);
+});
+
+document.querySelectorAll(".word-length button[data-length]").forEach(btn => {
+    btn.addEventListener("click", e => {
+        e.currentTarget.blur();
+        startNewGame(selectedDifficulty, Number(btn.dataset.length));
+    });
+});
+
+if (addWordForm) {
+    addWordForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const word = newWordInput.value.trim();
+        if (!word) return;
+        try {
+            const result = await api("/api/words", {
+                method: "POST",
+                body: JSON.stringify({ word })
+            });
+            addWordStatus.textContent = result.message;
+            if (result.added) newWordInput.value = "";
+        } catch (error) {
+            addWordStatus.textContent = error.message;
+        } finally {
+            newWordInput.blur();
+        }
+    });
+}
+
 makeKeyboard();
 startNewGame();

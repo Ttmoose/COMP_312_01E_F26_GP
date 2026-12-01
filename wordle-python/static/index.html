@@ -23,13 +23,30 @@
         <section class="intro">
             <p class="eyebrow">THE DAILY-STYLE WORD CHALLENGE</p>
             <h1>Guess the <span>word.</span></h1>
-            <p class="subtitle">Find the hidden five-letter word in six tries.</p>
+            <p class="subtitle" id="game-subtitle">Find the hidden 5-letter word in 6 tries.</p>
         </section>
+        <div class="controls-row">
+            <div class="difficulty" role="group" aria-label="Difficulty">
+                <p>Choose your difficulty:</p>
 
+                <button id="easy" data-difficulty="easy">Easy</button>
+                <button id="medium" data-difficulty="medium" class="active">Medium</button>
+                <button id="hard" data-difficulty="hard">Hard</button>
+            </div>
+            <div class="word-length" role="group" aria-label="Word length">
+                <p>Word length:</p>
+
+                <button id="length-5" data-length="5" class="active">5 Letters</button>
+                <button id="length-6" data-length="6">6 Letters</button>
+                <button id="length-7" data-length="7">7 Letters</button>
+            </div>
+        </div>
         <section class="game-panel" aria-label="Word game">
             <div class="game-meta">
                 <div><span class="meta-label">ATTEMPTS LEFT</span><strong id="attempts">6</strong></div>
                 <div><span class="meta-label">HINTS LEFT</span><strong id="hints-count">5</strong></div>
+                <div><span class="meta-label">SCORE</span><strong id="total-score">0</strong></div>
+                <div><span class="meta-label">STREAK</span><strong id="streak">0</strong></div>
             </div>
 
             <div id="board" class="board" aria-label="Guess board"></div>
@@ -42,6 +59,12 @@
             </div>
 
             <div class="keyboard" id="keyboard" aria-label="On-screen keyboard"></div>
+
+            <form id="add-word-form" class="add-word-form" autocomplete="off">
+                <input id="new-word-input" type="text" maxlength="7" placeholder="Add a 5–7 letter word…" aria-label="New dictionary word">
+                <button id="add-word-button" class="secondary-button" type="submit">+ Add word</button>
+            </form>
+            <div id="add-word-status" class="add-word-status" role="status" aria-live="polite"></div>
         </section>
 
         <section class="how-to">
